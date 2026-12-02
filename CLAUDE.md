@@ -16,7 +16,7 @@ Tyler is a Flutter expert new to iOS/Swift — code comments frame SwiftUI conce
 ```bash
 ./scripts/test.sh
 ```
-Runs the BlinkBreakCore unit suite via `swift test`. Sub-second runtime (~125 tests). All business logic lives in `BlinkBreakCore` and is covered by these unit tests with injected mocks. Works on macOS (Xcode or Command Line Tools) and on Linux with a Swift 6 toolchain.
+Runs the BlinkBreakCore unit suite via `swift test`. Sub-second runtime (~150 tests). All business logic lives in `BlinkBreakCore` and is covered by these unit tests with injected mocks. Works on macOS (Xcode or Command Line Tools) and on Linux with a Swift 6 toolchain.
 
 ### Test — integration (slow — final verification only)
 ```bash
@@ -64,7 +64,7 @@ All business logic lives in `Packages/BlinkBreakCore/`, a local Swift Package. T
 
 ### The two software units
 
-1. **`BlinkBreakCore` (local Swift Package, Swift 6 language mode)** — `SessionController` (the `@Observable` state machine), `SessionState` (derived UI state), `SessionRecord` (persisted phase + owned alarm), `AlarmSchedulerProtocol`, `CalendarProviderProtocol` + `MeetingSettings` + `MeetingSkip` (meeting skipping), `PersistenceProtocol` + `UserDefaultsPersistence`, `WeeklySchedule` + its evaluation math, `SerialTaskQueue`, `AppLogger`, `BlinkBreakConstants`.
+1. **`BlinkBreakCore` (local Swift Package, Swift 6 language mode)** — `SessionController` (the `@Observable` state machine), `SessionState` (derived UI state), `SessionRecord` (persisted phase + owned alarm), `AlarmSchedulerProtocol` + `AlarmEventDiffer` (alarm-list snapshots → events), `AlarmButtonHandler` (what an alarm-button tap does), `CalendarProviderProtocol` + `MeetingSettings` + `MeetingSkip` (meeting skipping), `PersistenceProtocol` + `UserDefaultsPersistence`, `WeeklySchedule` + its evaluation math, `SerialTaskQueue`, `AppLogger`, `BlinkBreakConstants`.
 2. **`BlinkBreak` (iOS app target, Swift 6 language mode)** — `@main BlinkBreakApp`, `AppEnvironment` (composition root that owns the one shared `SessionController`), `AlarmKitScheduler` (concrete `AlarmManager.shared` wrapper), `EventKitCalendarProvider` (concrete EventKit wrapper), `AlarmIntents.swift` (the alarm-button App Intents), `Feedback/` (Sentry feedback via an environment-injected `FeedbackReporting`), SwiftUI views in `Views/`, small reusable components in `Views/Components/`.
 
 ### State machine
@@ -87,7 +87,7 @@ With `MeetingSettings.isEnabled`, every break the controller books is checked ag
 
 ### How the cycle advances (important)
 
-- **Alarm buttons run App Intents** (`BreakButtonIntent` on Stop, `StopButtonIntent` on Skip break; the names predate the swap and stay because booked alarms refer to them by type name). Each stops its own alarm first, so the alert clears on a paired Apple Watch too. iOS runs them even when the app isn't open; they call `SessionController.respond(to:alarmId:)` through `AppEnvironment`, which books the next alarm. This is what keeps the cycle going when the app has been killed.
+- **Alarm buttons run App Intents** (`BreakButtonIntent` on Stop, `StopButtonIntent` on Skip break; the names predate the swap and stay because booked alarms refer to them by type name). Both go through `AlarmButtonHandler`, which stops the alarm first, so the alert clears on a paired Apple Watch too, then calls `SessionController.respond(to:alarmId:)`, which books the next alarm. iOS runs them even when the app isn't open. This is what keeps the cycle going when the app has been killed.
 - **While the app is alive**, `AlarmKitScheduler` turns `alarmUpdates` into `.alerting` / `.removed` events. The look-away alarm ringing rolls the cycle on. An alarm removed with no intent response is treated as skipped after `BlinkBreakConstants.missingAlarmGrace`.
 - **`reconcile()`** runs when the app becomes active (`RootView`, `onChange(of: scenePhase, initial: true)`). It catches up on missed transitions, cancels alarms the session doesn't own, and applies the schedule.
 - **The weekly schedule pre-books** the first break of the next window as a normal AlarmKit alarm. There is no background task.
@@ -124,6 +124,7 @@ Two layers. **Run unit tests during iteration; run integration tests only as fin
 - **Custom alarm sound playback.**
 - **Meeting skipping against a real calendar** (EventKit permission prompt, synced work calendars).
 - **Mac ("Designed for iPad") alarm behavior.**
+- **Apple Watch delivery.** There's no AlarmKit on watchOS; iOS mirrors an iPhone alarm to the Watch only while the iPhone is locked, so an unlocked, in-use iPhone rings alone. `PhoneWatchInteractionTests` covers the app's side (the same alarm answered from both devices, in any order).
 
 Any PR that affects alarm behavior must exercise on-device manual verification before merging.
 
