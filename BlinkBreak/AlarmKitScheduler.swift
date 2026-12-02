@@ -8,7 +8,7 @@
 //
 //  The system is the source of truth: `currentAlarms()` reads
 //  `AlarmManager.shared.alarms` directly, and `events` is a diff of the
-//  `alarmUpdates` stream. Nothing is cached in UserDefaults.
+//  `alarmUpdates` stream (`AlarmEventDiffer`). Nothing is cached in UserDefaults.
 //
 //  Why `.alarm(schedule:)` and not `.timer(duration:)`: a timer-backed alarm
 //  implies a countdown Live Activity that the system surfaces as a running
@@ -34,20 +34,13 @@ final class AlarmKitScheduler: AlarmSchedulerProtocol {
         let (events, continuation) = AsyncStream.makeStream(of: AlarmEvent.self)
         self.events = events
         observer = Task {
-            // The first snapshot is a baseline: alarms that vanished while the app
-            // wasn't running are caught up by `SessionController.reconcile()`.
-            var previous: [UUID: Bool]?
+            // `AlarmEventDiffer` (BlinkBreakCore) holds the diff rules and their tests.
+            var differ = AlarmEventDiffer()
             for await alarms in AlarmManager.shared.alarmUpdates {
-                let current = Dictionary(alarms.map { ($0.id, $0.state == .alerting) }) { first, _ in first }
-                for (id, isAlerting) in current where isAlerting && previous?[id] != true {
-                    continuation.yield(.alerting(alarmId: id))
+                let snapshot = alarms.map { ScheduledAlarm(alarmId: $0.id, isAlerting: $0.state == .alerting) }
+                for event in differ.events(for: snapshot) {
+                    continuation.yield(event)
                 }
-                if let previous {
-                    for id in previous.keys where current[id] == nil {
-                        continuation.yield(.removed(alarmId: id))
-                    }
-                }
-                previous = current
             }
             continuation.finish()
         }
@@ -127,10 +120,8 @@ final class AlarmKitScheduler: AlarmSchedulerProtocol {
     }
 
     /// Silences an alarm the user just answered from its alert. Called first
-    /// thing by both alarm intents: the custom button doesn't dismiss the alarm
-    /// by itself, and stopping it straight away (rather than after the session
-    /// controller's queue gets to it) lets the system clear the alert on every
-    /// device showing it, including a paired Apple Watch.
+    /// thing by `AlarmButtonHandler` for both alarm intents, so the system
+    /// clears the alert on every device showing it, including a paired Apple Watch.
     static func stopRinging(alarmId: UUID) {
         do {
             try AlarmManager.shared.stop(id: alarmId)

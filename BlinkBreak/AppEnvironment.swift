@@ -41,12 +41,13 @@ enum AppEnvironment {
         ]
     }
 
-    /// Entry point for the alarm App Intents.
-    static func respond(_ response: AlarmResponse, alarmID: String) async {
-        guard let id = UUID(uuidString: alarmID) else {
-            AppLogger.shared.log(.error, "intent \(response.rawValue): invalid alarm ID")
-            return
-        }
-        await controller.respond(to: response, alarmId: id)
+    /// Entry point for the alarm App Intents: stop the alarm, then tell the session.
+    static func handleAlarmButton(_ response: AlarmResponse, alarmID: String) async {
+        await AlarmButtonHandler.handle(
+            response,
+            alarmID: alarmID,
+            stopRinging: { AlarmKitScheduler.stopRinging(alarmId: $0) },
+            respond: { await controller.respond(to: $0, alarmId: $1) }
+        )
     }
 }

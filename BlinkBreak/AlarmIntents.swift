@@ -14,10 +14,11 @@
 //  - The custom "Skip break" button (break alarm only) → `StopButtonIntent`:
 //    skip this break and carry on with the normal 20-minute cadence.
 //
-//  Both hand the decision to `SessionController.respond(to:alarmId:)`, after
-//  stopping their own alarm: the custom button doesn't dismiss the alarm by
-//  itself, and the alert on a paired Apple Watch keeps ringing until the
-//  alarm is stopped. Stopping an alarm the system already stopped is harmless.
+//  Both go through `AlarmButtonHandler` (BlinkBreakCore), which stops their
+//  own alarm and then hands the decision to `SessionController.respond(to:alarmId:)`:
+//  the custom button doesn't dismiss the alarm by itself, and the alert on a
+//  paired Apple Watch keeps ringing until the alarm is stopped. Stopping an
+//  alarm the system already stopped is harmless.
 //
 //  The type names date from when the buttons were the other way round. They
 //  stay as they are because alarms booked by an older build refer to these
@@ -49,10 +50,7 @@ struct BreakButtonIntent: LiveActivityIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        if let id = UUID(uuidString: alarmID) {
-            AlarmKitScheduler.stopRinging(alarmId: id)
-        }
-        await AppEnvironment.respond(.confirm, alarmID: alarmID)
+        await AppEnvironment.handleAlarmButton(.confirm, alarmID: alarmID)
         return .result()
     }
 }
@@ -74,10 +72,7 @@ struct StopButtonIntent: LiveActivityIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        if let id = UUID(uuidString: alarmID) {
-            AlarmKitScheduler.stopRinging(alarmId: id)
-        }
-        await AppEnvironment.respond(.skip, alarmID: alarmID)
+        await AppEnvironment.handleAlarmButton(.skip, alarmID: alarmID)
         return .result()
     }
 }
