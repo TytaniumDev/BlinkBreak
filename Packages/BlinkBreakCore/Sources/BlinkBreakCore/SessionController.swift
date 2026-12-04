@@ -22,6 +22,9 @@
 //  - With "skip breaks during meetings" on, every break is checked against the
 //    calendar as it's booked, and again when the calendar changes. A break that
 //    lands in a meeting moves to the next 20-minute slot after it.
+//  - With a Watch link, every change to the session's alarm is sent to the
+//    Apple Watch app (`WatchSnapshot`), and taps on the Watch come back as
+//    `WatchCommand`s handled like taps on the phone's alarm.
 //
 //  Every transition runs on one serial queue, so transitions never interleave
 //  across `await`s.
@@ -34,7 +37,7 @@ import Foundation
 import Observation
 
 /// Which alarm button the user tapped. Reported by the app's App Intents.
-public enum AlarmResponse: String, Sendable {
+public enum AlarmResponse: String, Sendable, Codable {
     /// The system Stop button: starts the break on the break alarm, ends it on
     /// the look-away alarm.
     case confirm
@@ -60,6 +63,7 @@ public final class SessionController: SessionControllerProtocol {
 
     @ObservationIgnored private let alarms: AlarmSchedulerProtocol
     @ObservationIgnored private let calendarProvider: CalendarProviderProtocol?
+    @ObservationIgnored private let watchLink: WatchLinkProtocol?
     @ObservationIgnored private let persistence: PersistenceProtocol
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private let clock: @Sendable () -> Date
@@ -69,6 +73,8 @@ public final class SessionController: SessionControllerProtocol {
     @ObservationIgnored private let queue = SerialTaskQueue()
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var calendarTask: Task<Void, Never>?
+    @ObservationIgnored private var watchTask: Task<Void, Never>?
+    @ObservationIgnored private var lastWatchSnapshot: WatchSnapshot?
     @ObservationIgnored private var wakeTask: Task<Void, Never>?
     @ObservationIgnored private var wakeDate: Date?
 
@@ -79,6 +85,8 @@ public final class SessionController: SessionControllerProtocol {
     ///   - persistence: `UserDefaultsPersistence()` in the app, `InMemoryPersistence()` in tests.
     ///   - calendarProvider: `EventKitCalendarProvider()` in the app, `MockCalendarProvider()`
     ///     in tests. Nil disables meeting skipping.
+    ///   - watchLink: `WCSessionWatchLink()` in the app, `MockWatchLink()` in tests.
+    ///     Nil when there's no Apple Watch app to keep in step.
     ///   - calendar: Used for schedule windows.
     ///   - clock: Returns "now". Tests pass a closure over a fake date to control time.
     ///   - sleep: Suspends for a duration. Tests pass an instant or gated version.
@@ -86,6 +94,7 @@ public final class SessionController: SessionControllerProtocol {
         alarmScheduler: AlarmSchedulerProtocol,
         persistence: PersistenceProtocol,
         calendarProvider: CalendarProviderProtocol? = nil,
+        watchLink: WatchLinkProtocol? = nil,
         calendar: Calendar = .current,
         clock: @escaping @Sendable () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
@@ -94,6 +103,7 @@ public final class SessionController: SessionControllerProtocol {
         self.alarms = alarmScheduler
         self.persistence = persistence
         self.calendarProvider = calendarProvider
+        self.watchLink = watchLink
         self.calendar = calendar
         self.clock = clock
         self.sleep = sleep
@@ -116,11 +126,21 @@ public final class SessionController: SessionControllerProtocol {
                 }
             }
         }
+        if let commands = watchLink?.commands {
+            watchTask = Task { [weak self] in
+                for await command in commands {
+                    await self?.respondFromWatch(command)
+                }
+            }
+        }
+        // Bring the Watch up to date with whatever was stored.
+        publishToWatch(persistence.loadSession())
     }
 
     deinit {
         eventTask?.cancel()
         calendarTask?.cancel()
+        watchTask?.cancel()
         wakeTask?.cancel()
     }
 
@@ -235,6 +255,15 @@ public final class SessionController: SessionControllerProtocol {
 
     public func availableCalendars() async -> [CalendarInfo] {
         await calendarProvider?.calendars() ?? []
+    }
+
+    /// A button tapped on the Watch's copy of an alarm. Stops the phone's alarm
+    /// first, so it doesn't keep ringing while the queue gets to the tap, then
+    /// handles it exactly like a tap on the phone's own alarm.
+    func respondFromWatch(_ command: WatchCommand) async {
+        log.log(.info, "watch: \(command.response.rawValue) on alarm \(command.alarmId.short)")
+        await alarms.cancel(alarmId: command.alarmId)
+        await respond(to: command.response, alarmId: command.alarmId)
     }
 
     /// Wait until every queued transition has finished. For tests.
@@ -538,10 +567,21 @@ public final class SessionController: SessionControllerProtocol {
         }
     }
 
-    /// Persist, then refresh the derived UI state and the next timed wake-up.
+    /// Persist, then refresh the derived UI state, the next timed wake-up, and
+    /// the Watch's copy of the alarm.
     private func save(_ record: SessionRecord) {
         persistence.saveSession(record)
         refreshState()
+        publishToWatch(record)
+    }
+
+    /// Send the Watch the session's alarm, if it changed since the last send.
+    private func publishToWatch(_ record: SessionRecord) {
+        guard let watchLink else { return }
+        let snapshot = WatchSnapshot(record: record)
+        guard snapshot != lastWatchSnapshot else { return }
+        lastWatchSnapshot = snapshot
+        watchLink.publish(snapshot)
     }
 
     private func refreshState() {

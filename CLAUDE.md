@@ -64,7 +64,7 @@ All business logic lives in `Packages/BlinkBreakCore/`, a local Swift Package. T
 
 ### The two software units
 
-1. **`BlinkBreakCore` (local Swift Package, Swift 6 language mode)** — `SessionController` (the `@Observable` state machine), `SessionState` (derived UI state), `SessionRecord` (persisted phase + owned alarm), `AlarmSchedulerProtocol` + `AlarmEventDiffer` (alarm-list snapshots → events), `AlarmButtonHandler` (what an alarm-button tap does), `CalendarProviderProtocol` + `MeetingSettings` + `MeetingSkip` (meeting skipping), `PersistenceProtocol` + `UserDefaultsPersistence`, `WeeklySchedule` + its evaluation math, `SerialTaskQueue`, `AppLogger`, `BlinkBreakConstants`.
+1. **`BlinkBreakCore` (local Swift Package, Swift 6 language mode)** — `SessionController` (the `@Observable` state machine), `SessionState` (derived UI state), `SessionRecord` (persisted phase + owned alarm), `AlarmSchedulerProtocol` + `AlarmEventDiffer` (alarm-list snapshots → events), `AlarmButtonHandler` (what an alarm-button tap does), `WatchSync` (phone ↔ Watch messages, `WatchLinkProtocol`) + `WatchAlertPlanner` (the Watch app's only logic), `CalendarProviderProtocol` + `MeetingSettings` + `MeetingSkip` (meeting skipping), `PersistenceProtocol` + `UserDefaultsPersistence`, `WeeklySchedule` + its evaluation math, `SerialTaskQueue`, `AppLogger`, `BlinkBreakConstants`.
 2. **`BlinkBreak` (iOS app target, Swift 6 language mode)** — `@main BlinkBreakApp`, `AppEnvironment` (composition root that owns the one shared `SessionController`), `AlarmKitScheduler` (concrete `AlarmManager.shared` wrapper), `EventKitCalendarProvider` (concrete EventKit wrapper), `AlarmIntents.swift` (the alarm-button App Intents), `Feedback/` (Sentry feedback via an environment-injected `FeedbackReporting`), SwiftUI views in `Views/`, small reusable components in `Views/Components/`.
 
 ### State machine
@@ -92,6 +92,10 @@ With `MeetingSettings.isEnabled`, every break the controller books is checked ag
 - **`reconcile()`** runs when the app becomes active (`RootView`, `onChange(of: scenePhase, initial: true)`). It catches up on missed transitions, cancels alarms the session doesn't own, and applies the schedule.
 - **The weekly schedule pre-books** the first break of the next window as a normal AlarmKit alarm. There is no background task.
 - **Every transition runs on `SessionController`'s serial queue.** Transitions are `private` methods that assume they're on the queue; public methods enqueue them. Never call a public controller method from inside a transition (it would wait on itself).
+
+### Apple Watch (in progress)
+
+The phone owns the session; the Watch only mirrors it. Whenever the session's alarm changes, `SessionController` publishes a `WatchSnapshot` ("ring for alarm X at T", or nothing) through `WatchLinkProtocol`. Latest wins, so a lost message is fixed by the next one and the devices can't drift. The Watch books one local alert per snapshot (`WatchAlertPlanner`) and reports taps back as `WatchCommand`s, which the phone handles like taps on its own alarm (`respondFromWatch` stops the phone's alarm first). "Start break" on the Watch books a provisional 20-second look-away right away, replaced by the phone's real one when it arrives. The watchOS target and the WatchConnectivity wrapper come in a follow-up PR; until then the app passes no Watch link.
 
 ### Persistence + reconciliation
 
