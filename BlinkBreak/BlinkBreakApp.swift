@@ -18,6 +18,10 @@ struct BlinkBreakApp: App {
     init() {
         // Release-only crash / error reporting. No-op in DEBUG.
         SentryBootstrap.start()
+        // Build the controller now, not on first use: iOS launches the app in
+        // the background to deliver a tap from the Apple Watch, and the Watch
+        // link inside the controller has to be listening by then.
+        _ = AppEnvironment.controller
     }
 
     var body: some Scene {

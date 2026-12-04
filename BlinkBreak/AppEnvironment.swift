@@ -30,7 +30,8 @@ enum AppEnvironment {
         return SessionController(
             alarmScheduler: AlarmKitScheduler(),
             persistence: persistence,
-            calendarProvider: EventKitCalendarProvider()
+            calendarProvider: EventKitCalendarProvider(),
+            watchLink: WCSessionWatchLink()
         )
     }()
 

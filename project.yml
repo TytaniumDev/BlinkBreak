@@ -12,6 +12,7 @@ options:
   bundleIdPrefix: com.tytaniumdev
   deploymentTarget:
     iOS: "26.1"
+    watchOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
@@ -50,6 +51,9 @@ targets:
       - package: BlinkBreakCore
       - package: Sentry
         product: Sentry
+      # Embeds the Watch app in the iOS app (installed on a paired Watch
+      # automatically).
+      - target: BlinkBreakWatch
     info:
       path: BlinkBreak/Info.plist
       properties:
@@ -110,6 +114,42 @@ targets:
   # verification step, NOT during iteration. Use ./scripts/test.sh for the
   # fast unit-test loop during development.
   # =========================================================================
+  # =========================================================================
+  # watchOS companion app: mirrors the phone's alarm, owns no session state.
+  # =========================================================================
+  BlinkBreakWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: BlinkBreakWatch
+    dependencies:
+      - package: BlinkBreakCore
+    info:
+      path: BlinkBreakWatch/Info.plist
+      properties:
+        CFBundleDisplayName: BlinkBreak
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.tytaniumdev.BlinkBreak
+        # Needs the iPhone app; it only mirrors the phone's session.
+        WKWatchOnly: false
+        WKRunsIndependentlyOfCompanionApp: false
+    entitlements:
+      path: BlinkBreakWatch/BlinkBreakWatch.entitlements
+      properties:
+        com.apple.developer.usernotifications.time-sensitive: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tytaniumdev.BlinkBreak.watchkitapp
+        PRODUCT_NAME: BlinkBreakWatch
+        TARGETED_DEVICE_FAMILY: "4"  # Apple Watch
+        ENABLE_PREVIEWS: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
   BlinkBreakUITests:
     type: bundle.ui-testing
     platform: iOS
