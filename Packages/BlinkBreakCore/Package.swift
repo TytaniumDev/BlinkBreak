@@ -19,6 +19,7 @@ let package = Package(
     name: "BlinkBreakCore",
     platforms: [
         .iOS("26.1"),
+        .watchOS("26.0"),
         .macOS(.v15)
     ],
     products: [

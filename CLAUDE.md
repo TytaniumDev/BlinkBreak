@@ -37,7 +37,7 @@ The script automatically runs `xcrun simctl erase all` before each invocation to
 ```bash
 ./scripts/lint.sh
 ```
-Two checks: (1) a grep-based forbidden-import scan that fails if any file under `Packages/BlinkBreakCore/Sources/` imports `SwiftUI`, `UIKit`, `WatchKit`, `AlarmKit`, `ActivityKit`, `AppIntents`, `EventKit`, or `Sentry`; (2) `swiftlint` if installed.
+Two checks: (1) a grep-based forbidden-import scan that fails if any file under `Packages/BlinkBreakCore/Sources/` imports `SwiftUI`, `UIKit`, `WatchKit`, `WatchConnectivity`, `UserNotifications`, `AlarmKit`, `ActivityKit`, `AppIntents`, `EventKit`, or `Sentry`; (2) `swiftlint` if installed.
 
 ### Build
 ```bash
@@ -62,10 +62,11 @@ All business logic lives in `Packages/BlinkBreakCore/`, a local Swift Package. T
 - **SwiftUI previews use `PreviewSessionController`**, a mock that conforms to `SessionControllerProtocol`. Every view has a `#Preview` for each applicable state.
 - **Every screen uses `AdaptiveScreen`** (`Views/Components/`), which caps content at a readable width, scrolls when the window is short, and pins the action buttons at the bottom. New screens must use it so they work at every iPhone/iPad/Mac window size.
 
-### The two software units
+### The three software units
 
 1. **`BlinkBreakCore` (local Swift Package, Swift 6 language mode)** — `SessionController` (the `@Observable` state machine), `SessionState` (derived UI state), `SessionRecord` (persisted phase + owned alarm), `AlarmSchedulerProtocol` + `AlarmEventDiffer` (alarm-list snapshots → events), `AlarmButtonHandler` (what an alarm-button tap does), `WatchSync` (phone ↔ Watch messages, `WatchLinkProtocol`) + `WatchAlertPlanner` (the Watch app's only logic), `CalendarProviderProtocol` + `MeetingSettings` + `MeetingSkip` (meeting skipping), `PersistenceProtocol` + `UserDefaultsPersistence`, `WeeklySchedule` + its evaluation math, `SerialTaskQueue`, `AppLogger`, `BlinkBreakConstants`.
-2. **`BlinkBreak` (iOS app target, Swift 6 language mode)** — `@main BlinkBreakApp`, `AppEnvironment` (composition root that owns the one shared `SessionController`), `AlarmKitScheduler` (concrete `AlarmManager.shared` wrapper), `EventKitCalendarProvider` (concrete EventKit wrapper), `AlarmIntents.swift` (the alarm-button App Intents), `Feedback/` (Sentry feedback via an environment-injected `FeedbackReporting`), SwiftUI views in `Views/`, small reusable components in `Views/Components/`.
+2. **`BlinkBreak` (iOS app target, Swift 6 language mode)** — `@main BlinkBreakApp`, `AppEnvironment` (composition root that owns the one shared `SessionController`), `AlarmKitScheduler` (concrete `AlarmManager.shared` wrapper), `EventKitCalendarProvider` (concrete EventKit wrapper), `AlarmIntents.swift` (the alarm-button App Intents), `Feedback/` (Sentry feedback via an environment-injected `FeedbackReporting`), SwiftUI views in `Views/`, small reusable components in `Views/Components/`, `WCSessionWatchLink` (the phone's end of WatchConnectivity).
+3. **`BlinkBreakWatch` (watchOS app target, embedded in the iOS app)** — mirrors the phone's alarm; no session of its own. `WatchCoordinator` runs `WatchAlertPlanner` and its actions, `WatchPhoneLink` (WatchConnectivity), `WatchAlertCenter` (local notifications repeated at 0/15/30/45 s until answered), and one stateless screen, `WatchRootView`. Bundle ID `com.tytaniumdev.BlinkBreak.watchkitapp`, signed with its own match profile.
 
 ### State machine
 
@@ -93,9 +94,9 @@ With `MeetingSettings.isEnabled`, every break the controller books is checked ag
 - **The weekly schedule pre-books** the first break of the next window as a normal AlarmKit alarm. There is no background task.
 - **Every transition runs on `SessionController`'s serial queue.** Transitions are `private` methods that assume they're on the queue; public methods enqueue them. Never call a public controller method from inside a transition (it would wait on itself).
 
-### Apple Watch (in progress)
+### Apple Watch
 
-The phone owns the session; the Watch only mirrors it. Whenever the session's alarm changes, `SessionController` publishes a `WatchSnapshot` ("ring for alarm X at T", or nothing) through `WatchLinkProtocol`. Latest wins, so a lost message is fixed by the next one and the devices can't drift. The Watch books one local alert per snapshot (`WatchAlertPlanner`) and reports taps back as `WatchCommand`s, which the phone handles like taps on its own alarm (`respondFromWatch` stops the phone's alarm first). "Start break" on the Watch books a provisional 20-second look-away right away, replaced by the phone's real one when it arrives. The watchOS target and the WatchConnectivity wrapper come in a follow-up PR; until then the app passes no Watch link.
+The phone owns the session; the Watch only mirrors it. Whenever the session's alarm changes, `SessionController` publishes a `WatchSnapshot` ("ring for alarm X at T", or nothing) through `WatchLinkProtocol`. Latest wins, so a lost message is fixed by the next one and the devices can't drift. The Watch books one local alert per snapshot (`WatchAlertPlanner`) and reports taps back as `WatchCommand`s, which the phone handles like taps on its own alarm (`respondFromWatch` stops the phone's alarm first). "Start break" on the Watch books a provisional 20-second look-away right away, replaced by the phone's real one when it arrives. On the wire: the phone sends snapshots as WatchConnectivity application context (delivered even when the Watch app isn't running) plus a live message when reachable; the Watch sends taps as a live message (wakes the iPhone app) or a queued user-info transfer. `BlinkBreakApp.init` builds the controller up front so the Watch link is listening when iOS launches the app in the background for a tap.
 
 ### Persistence + reconciliation
 
@@ -128,7 +129,7 @@ Two layers. **Run unit tests during iteration; run integration tests only as fin
 - **Custom alarm sound playback.**
 - **Meeting skipping against a real calendar** (EventKit permission prompt, synced work calendars).
 - **Mac ("Designed for iPad") alarm behavior.**
-- **Apple Watch delivery.** There's no AlarmKit on watchOS; iOS mirrors an iPhone alarm to the Watch only while the iPhone is locked, so an unlocked, in-use iPhone rings alone. `PhoneWatchInteractionTests` covers the app's side (the same alarm answered from both devices, in any order).
+- **Apple Watch delivery.** There's no AlarmKit on watchOS, and iOS mirrors an iPhone alarm to the Watch only while the iPhone is locked, so the Watch app rings with its own notifications. Check: it rings with the phone unlocked; a tap on either device clears both; whether the locked-phone case double-alerts. The unit tests cover the logic (`WatchLinkTests`, `WatchAlertPlannerTests`, `PhoneWatchInteractionTests`), not WatchConnectivity delivery.
 
 Any PR that affects alarm behavior must exercise on-device manual verification before merging.
 
