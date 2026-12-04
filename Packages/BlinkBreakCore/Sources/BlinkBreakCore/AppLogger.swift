@@ -48,4 +48,17 @@ public final class AppLogger: Sendable {
         #endif
         sink.withLock { $0 }?(level, message)
     }
+
+    /// A message with its alarm IDs (8 hex characters) and timestamps replaced,
+    /// so the same kind of failure groups as one crash-reporter issue. For example
+    /// "alarm 22620AE6 vanished before firing; stopping" → "alarm <id> vanished before firing; stopping".
+    public static func fingerprint(for message: String) -> String {
+        message
+            .replacingOccurrences(
+                of: #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}"#,
+                with: "<date>",
+                options: .regularExpression
+            )
+            .replacingOccurrences(of: #"\b[0-9A-F]{8}\b"#, with: "<id>", options: .regularExpression)
+    }
 }

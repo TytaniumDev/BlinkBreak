@@ -43,12 +43,23 @@ enum SentryBootstrap {
 
         // Mirror log messages into breadcrumbs as they happen, so a crash report
         // carries the recent history (Sentry persists breadcrumbs with the crash).
+        // Error-level messages are also sent as events: they mean a break alarm
+        // didn't get booked or the session stopped on its own, and nobody would
+        // hear about it otherwise.
         AppLogger.shared.setSink { level, message in
             let crumb = Breadcrumb()
             crumb.level = sentryLevel(for: level)
             crumb.category = "blinkbreak"
             crumb.message = message
             SentrySDK.addBreadcrumb(crumb)
+            if level == .error {
+                SentrySDK.capture(message: message) { scope in
+                    scope.setLevel(.error)
+                    // Group by the message without alarm IDs and dates, so one
+                    // kind of failure is one Sentry issue.
+                    scope.setFingerprint([AppLogger.fingerprint(for: message)])
+                }
+            }
         }
         #endif
     }

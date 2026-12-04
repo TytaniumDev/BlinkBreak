@@ -283,7 +283,7 @@ public final class SessionController: SessionControllerProtocol {
         }
         guard !stillScheduled else { return }
         if let firesAt = record.alarmFiresAt, clock() < firesAt {
-            log.log(.warning, "alarm \(id.short) vanished before firing; stopping")
+            log.log(.error, "alarm \(id.short) vanished before firing; stopping")
             await stopSession(reason: .error)
         } else {
             log.log(.info, "alarm \(id.short) dismissed with no button response; continuing")
