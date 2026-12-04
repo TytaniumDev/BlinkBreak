@@ -67,6 +67,7 @@ enum TestCalendar {
 final class SessionControllerFixture {
     let alarms = MockAlarmScheduler()
     let calendarEvents = MockCalendarProvider()
+    let watch = MockWatchLink()
     let persistence: InMemoryPersistence
     let now: NowBox
     let sleeper = ManualSleeper()
@@ -87,6 +88,7 @@ final class SessionControllerFixture {
             alarmScheduler: alarms,
             persistence: persistence,
             calendarProvider: calendarEvents,
+            watchLink: watch,
             calendar: TestCalendar.gmt,
             clock: { box.value },
             sleep: { await sleeper.sleep($0) }
